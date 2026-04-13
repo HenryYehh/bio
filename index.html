@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>基因表达模拟：精细化转录过程</title>
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mobile-drag-drop@3.0.0-rc.0/default.css">
+    <script src="https://cdn.jsdelivr.net/npm/mobile-drag-drop@3.0.0-rc.0/index.min.js"></script>
+
+    <style>
+        :root {
+            --bg-color: #1a1a2e;
+            --dna-coding: #4a69bd;
+            --dna-template: #16a085;
+            --rna-color: #e84393;
+            --sugar-color: #95a5a6;
+            --base-bg: #ecf0f1;
+            --phos-color: #f39c12;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: #ecf0f1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            user-select: none;
+            margin: 0;
+            padding: 0; 
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden; /* 隐藏滚动条，完全依赖缩放适配 */
+            touch-action: none; /* 禁用全局默认手势，防止误触滚动 */
+        }
+
+        /* 新增：全局应用包装器，用于控制整体缩放 */
+        #app-wrapper {
+            width: 1100px;
+            height: 650px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            position: relative;
+        }
+
+        h2 { color: #fff; text-shadow: 0 0 10px rgba(255,255,255,0.3); margin-bottom: 5px; font-size: 22px;}
+
+        /* --- 控制面板 & 标签池 --- */
+        .header-panel {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            align-items: flex-end;
+            margin-bottom: 10px;
+        }
+
+        .info-panel {
+            color: #bdc3c7;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+        }
+        
+        .status-msg { color: #f1c40f; font-weight: bold; margin-left: 10px; font-size: 16px;}
+
+        .label-pool {
+            display: none; 
+            gap: 10px;
+            margin: 0 15px;
+            padding: 5px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 6px;
+            animation: fadeIn 0.5s ease-in;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .draggable-label {
+            padding: 4px 12px;
+            background-color: #8e44ad;
+            color: white;
+            border-radius: 4px;
+            cursor: grab;
+            font-weight: bold;
+            font-size: 14px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            touch-action: none;
+        }
+        .draggable-label:active { cursor: grabbing; }
+
+        .btn-finish {
+            display: none; 
+            background-color: #2ecc71;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transition: background 0.3s;
+            animation: popIn 0.5s ease-out;
+        }
+        .btn-finish:hover { background-color: #27ae60; }
+
+        @keyframes popIn {
+            0% { transform: scale(0.8); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        /* --- 布局容器 --- */
+        #nucleus-container {
+            width: 100%;
+            height: 460px; 
+            background: #24243e; 
+            border: 4px solid #4b4b68;
+            border-radius: 20px;
+            position: relative;
+            overflow: hidden;
+            /* 增强底部和四周的内阴影，制造 3D 景深边缘 */
+            box-shadow: 
+                inset 0 -30px 40px rgba(0,0,0,0.5),
+                inset 0 20px 40px rgba(0,0,0,0.3);
+        }
+
+        /* --- 结构组件：核苷酸 --- */
+        .nucleotide-unit {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 60px; 
+            height: 105px; 
+            position: relative;
+            margin: 0 2px;
+            transition: all 0.5s ease;
+        }
+        .inverted { flex-direction: column-reverse; }
+
+        .phosphate-group { display: flex; justify-content: center; margin: 3px 0; }
+        .phos-circle {
+            width: 14px; height: 14px; 
+            border-radius: 50%;
+            background-color: var(--phos-color); border: 1px solid #d35400; z-index: 2;
+        }
+        
+        .sugar {
+            width: 36px; height: 30px; 
+            background-color: var(--sugar-color);
+            clip-path: polygon(50% 0%, 100% 38%, 82% 100%, 18% 100%, 0% 38%);
+            z-index: 2; position: relative;
+        }
+        .inverted .sugar { transform: rotate(180deg); }
+
+        .base {
+            width: 44px; height: 44px; 
+            display: flex; justify-content: center; align-items: center;
+            font-weight: bold; color: #2c3e50; border-radius: 5px; z-index: 2; 
+            font-size: 20px; 
+        }
+        .b-A { background: #ff7675; } .b-T { background: #55efc4; } 
+        .b-U { background: #a29bfe; } .b-G { background: #74b9ff; } .b-C { background: #ffeaa7; }
+
+        /* --- 链条布局 --- */
+        .strand-row {
+            display: flex; position: absolute; left: 110px;
+            align-items: center; transition: top 1s ease; 
+        }
+        
+        /* 1. 闭合状态的初始位置 */
+        #coding-strand-row { top: 120px; } 
+        #template-strand-row { top: 240px; } 
+
+        /* 2. 解旋张开状态的位置（顶链上抬，底链微微下沉，防止撞底遮挡） */
+        .strand-open-top { top: 40px !important; }
+        .strand-open-bottom { top: 280px !important; }
+
+        /* 3. mRNA 合成链的位置（居中对齐配对模板链） */
+        #mrna-strand-row { top: 160px; left: 110px; z-index: 20; }
+        
+        .end-label { margin: 0 10px; font-weight: bold; font-size: 18px; }
+
+        .label-drop-zone {
+            position: absolute;
+            left: -85px; 
+            width: 65px;
+            height: 28px;
+            border: 1px dashed #bdc3c7;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            color: #bdc3c7;
+            border-radius: 4px;
+            z-index: 5;
+            transition: all 0.3s;
+            animation: fadeIn 0.5s ease-in; 
+        }
+        .label-dropped {
+            background-color: #27ae60;
+            color: white;
+            border: none;
+            font-weight: bold;
+            box-shadow: 0 0 10px rgba(39, 174, 96, 0.5);
+        }
+
+        .tata-box-highlight {
+            position: absolute; border: 3px dashed #f1c40f; border-radius: 8px;
+            pointer-events: none; z-index: 0; opacity: 0.6;
+        }
+
+        #polymerase {
+            width: 180px; height: 80px; border-radius: 20px;
+            background: rgba(241, 196, 15, 0.15); border: 3px dashed rgba(241, 196, 15, 0.8); 
+            position: absolute; top: 15px; left: 20px; z-index: 10; cursor: grab;
+            display: flex; justify-content: center; align-items: center;
+            color: #f1c40f; font-weight: bold; font-size: 20px;
+            box-shadow: 0 0 15px rgba(241, 196, 15, 0.2);
+            transition: all 0.5s ease, opacity 0.5s ease;
+            touch-action: none;
+        }
+        #polymerase:active { cursor: grabbing; }
+
+        .h-bond-container {
+            position: absolute; width: 100%; height: 20px; display: flex; justify-content: center; 
+            gap: 5px; top: 100%; opacity: 0; transition: opacity 0.3s;
+        }
+        .h-line {
+            width: 3px; height: 18px; background-color: white; border-left: 1px dashed #bdc3c7; 
+            background: repeating-linear-gradient(to bottom, #fff 0, #fff 4px, transparent 4px, transparent 8px);
+        }
+        .paired .h-bond-container { opacity: 1; }
+
+        .phosphodiester-bond {
+            position: absolute;
+            height: 4px;
+            background: #e84393; 
+            width: 26px; 
+            top: 32px;  
+            left: -13px; 
+            z-index: 1;
+            box-shadow: 0 0 5px #e84393;
+        }
+
+        /* 给原料池加上现代毛玻璃效果 */
+        #pool {
+            margin-top: 15px; 
+            display: flex; 
+            gap: 25px; 
+            padding: 10px 20px; 
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+        }
+        .ntp-draggable {
+            cursor: grab; padding: 6px; border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 8px; background: rgba(0,0,0,0.3);
+            touch-action: none;
+        }
+        .ntp-draggable:hover { background: rgba(255,255,255,0.05); }
+        .ntp-structure { display: flex; flex-direction: column; align-items: center; }
+        .tri-phosphate { display: flex; gap: 2px; margin-bottom: 2px; }
+
+        .ntp-structure .sugar { transform: scale(0.9); }
+        .ntp-structure .base { transform: scale(0.9); }
+
+        .pyrophosphate-drop { position: absolute; top: 0; left: 0; animation: dropOff 1.5s forwards; pointer-events: none; }
+        @keyframes dropOff {
+            0% { opacity: 1; transform: translate(0, 0) scale(1); }
+            50% { opacity: 0.8; transform: translate(25px, -45px) rotate(90deg); }
+            100% { opacity: 0; transform: translate(60px, -70px); }
+        }
+        
+        .drop-target {
+            width: 58px; height: 103px; border: 2px dashed #f1c40f; margin: 0 2px;
+            border-radius: 5px; background: rgba(241, 196, 15, 0.1);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app-wrapper">
+        <div class="header-panel">
+            <div>
+                <h2>基因指导蛋白质的合成：转录</h2>
+                <div class="info-panel">
+                    任务：1. 启动聚合酶 &nbsp;|&nbsp; 2. 配对NTP合成mRNA &nbsp;|&nbsp; 3. 探究比对
+                    <div class="label-pool" id="label-pool">
+                        <div style="color:white; margin-right:5px; font-weight:bold;">命名：</div>
+                        <div class="draggable-label" draggable="true" data-label="coding" ondragstart="dragNameLabel(event)">编码链</div>
+                        <div class="draggable-label" draggable="true" data-label="template" ondragstart="dragNameLabel(event)">模板链</div>
+                    </div>
+                    <span id="game-status" class="status-msg">请将 RNA聚合酶 拖拽至 TATA框 启动！</span>
+                </div>
+            </div>
+            <button id="btn-finish" class="btn-finish" onclick="finishTranscription()">转录结束，复原DNA</button>
+        </div>
+
+        <div id="nucleus-container" ondragover="allowDrop(event)" ondrop="handleGlobalDrop(event)">
+            
+            <div id="polymerase" draggable="true" ondragstart="dragPolymerase(event)">RNA聚合酶</div>
+
+            <div id="coding-strand-row" class="strand-row">
+                <div class="label-drop-zone" data-target="coding" ondragover="allowDrop(event)" ondrop="dropNameLabel(event)" style="display: none;">待匹配</div>
+                <div class="end-label" style="color:#4a69bd;">5'</div>
+            </div>
+
+            <div id="template-strand-row" class="strand-row">
+                <div class="label-drop-zone" data-target="template" ondragover="allowDrop(event)" ondrop="dropNameLabel(event)" style="display: none;">待匹配</div>
+                <div class="end-label" style="color:#16a085;">3'</div>
+            </div>
+
+            <div id="mrna-strand-row" class="strand-row">
+                <div class="end-label" style="width:15px; color:#e84393;" id="mrna-5-label"></div> 
+            </div>
+
+            <div id="tata-box-visual" class="tata-box-highlight" style="display:none; left: 145px; top: 110px; width: 265px; height: 265px;">
+                <div style="position:absolute; top:-30px; left:5px; color:#f1c40f; font-size:15px; font-weight:bold;">TATA框</div>
+            </div>
+
+        </div>
+
+        <div id="pool"></div>
+    </div>
+
+<script>
+    // --- 自适应缩放逻辑 ---
+    let currentScale = 1;
+    function resizeApp() {
+        const wrapper = document.getElementById('app-wrapper');
+        const winW = window.innerWidth;
+        const winH = window.innerHeight;
+        // 基准宽高尺寸
+        const baseW = 1120;
+        const baseH = 670; 
+        
+        // 计算缩放比，保留 2% 的安全边距
+        const scaleX = winW / baseW;
+        const scaleY = winH / baseH;
+        currentScale = Math.min(scaleX, scaleY) * 0.98;
+        
+        wrapper.style.transform = `scale(${currentScale})`;
+    }
+    
+    window.addEventListener('resize', resizeApp);
+    resizeApp(); // 初始化时执行一次
+
+    // 启用移动端原生拖拽 Polyfill
+    MobileDragDrop.polyfill({
+        dragImageTranslateOverride: MobileDragDrop.scrollBehaviourDragImageTranslateOverride
+    });
+    // 防止触屏设备拖拽时页面抖动
+    document.addEventListener('touchmove', function(e) { e.preventDefault(); }, {passive: false});
+
+    const promoterCoding = ['T','A','T','A'];
+    const geneCoding = ['G','G','C','T','C','A','G','G','C','A'];
+    const fullCoding = [...promoterCoding, ...geneCoding];
+    const fullTemplate = fullCoding.map(b => getComplementDNA(b));
+
+    let isTranscribing = false;
+    let synthesisProgress = 0; 
+    const geneStartIndex = promoterCoding.length; 
+    let matchedLabels = 0; 
+    
+    const baseStride = 64; 
+
+    function init() {
+        renderStrand('coding-strand-row', fullCoding, true);
+        renderStrand('template-strand-row', fullTemplate, false);
+        renderPool();
+        document.getElementById('tata-box-visual').style.display = 'block';
+        initDragRNA();
+    }
+
+    function getComplementDNA(base) {
+        const map = {'A':'T', 'T':'A', 'G':'C', 'C':'G'};
+        return map[base];
+    }
+
+    function renderStrand(containerId, sequence, isCoding) {
+        const container = document.getElementById(containerId);
+        while(container.children.length > 2) { container.removeChild(container.lastChild); }
+
+        sequence.forEach((base, idx) => {
+            const nuc = document.createElement('div');
+            nuc.className = isCoding ? 'nucleotide-unit' : 'nucleotide-unit inverted';
+            
+            const phos = document.createElement('div'); phos.className = 'phosphate-group';
+            phos.innerHTML = `<div class="phos-circle" style="background:${isCoding ? '#4a69bd':'#16a085'}"></div>`;
+
+            const sugar = document.createElement('div'); sugar.className = 'sugar';
+            sugar.style.backgroundColor = isCoding ? '#6a89cc' : '#1abc9c';
+
+            const baseDiv = document.createElement('div'); baseDiv.className = `base b-${base}`; baseDiv.innerText = base;
+
+            nuc.appendChild(phos); nuc.appendChild(sugar); nuc.appendChild(baseDiv);
+            container.appendChild(nuc);
+        });
+        const endLabel = document.createElement('div');
+        endLabel.className = 'end-label';
+        endLabel.style.color = isCoding ? '#4a69bd' : '#16a085';
+        endLabel.innerText = isCoding ? "3'" : "5'";
+        container.appendChild(endLabel);
+    }
+
+    function renderPool() {
+        const pool = document.getElementById('pool');
+        const bases = ['A', 'U', 'G', 'C'];
+        const names = {'A':'ATP', 'U':'UTP', 'G':'GTP', 'C':'CTP'};
+
+        bases.forEach(base => {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'ntp-draggable'; wrapper.draggable = true;
+            wrapper.dataset.base = base; wrapper.ondragstart = dragNTP;
+
+            const label = document.createElement('div'); label.innerText = names[base];
+            label.style.textAlign = 'center'; label.style.fontSize = '14px'; label.style.marginBottom = '5px'; label.style.fontWeight = 'bold';
+
+            const structure = document.createElement('div'); structure.className = 'ntp-structure';
+            structure.innerHTML = `<div class="tri-phosphate">
+                <div class="phos-circle" style="width:10px;height:10px;"></div>
+                <div class="phos-circle" style="width:10px;height:10px;"></div>
+                <div class="phos-circle" style="width:10px;height:10px;"></div>
+            </div>`;
+
+            const sugar = document.createElement('div'); sugar.className = 'sugar'; 
+            const baseDiv = document.createElement('div'); baseDiv.className = `base b-${base}`; baseDiv.innerText = base;
+
+            structure.appendChild(sugar); structure.appendChild(baseDiv);
+            wrapper.appendChild(label); wrapper.appendChild(structure); pool.appendChild(wrapper);
+        });
+    }
+
+    function dragNameLabel(ev) {
+        ev.dataTransfer.setData("type", "name-label");
+        ev.dataTransfer.setData("label", ev.target.dataset.label);
+    }
+
+    function dropNameLabel(ev) {
+        ev.preventDefault();
+        const type = ev.dataTransfer.getData("type");
+        if (type !== "name-label") return;
+
+        const labelVal = ev.dataTransfer.getData("label");
+        let target = ev.target;
+        if(!target.classList.contains('label-drop-zone')) return;
+
+        const expectedVal = target.dataset.target;
+        if (labelVal === expectedVal) {
+            target.innerText = (labelVal === 'coding') ? '编码链' : '模板链';
+            target.classList.add('label-dropped');
+            
+            const poolLabel = document.querySelector(`.draggable-label[data-label="${labelVal}"]`);
+            if(poolLabel) poolLabel.remove();
+
+            matchedLabels++;
+            if(matchedLabels === 2) {
+                document.getElementById('game-status').innerText = "匹配完全正确！仔细拖动比对mRNA与编码链的序列，你能发现什么规律？";
+                document.getElementById('game-status').style.color = "#e84393";
+            }
+        } else {
+            alert("不对哦！根据刚才的转录过程，哪一条链作为模板配对合成出了RNA？");
+        }
+    }
+
+    function dragPolymerase(ev) { ev.dataTransfer.setData("type", "polymerase"); }
+    function allowDrop(ev) { ev.preventDefault(); }
+
+    function handleGlobalDrop(ev) {
+        ev.preventDefault();
+        const type = ev.dataTransfer.getData("type");
+        if (type === "polymerase" && !isTranscribing) {
+            initiateTranscription();
+        }
+    }
+
+    function initiateTranscription() {
+        isTranscribing = true;
+        document.getElementById('game-status').innerText = "转录泡已形成，请拖拽NTP配对合成。";
+        document.getElementById('game-status').style.color = "#2ecc71";
+
+        const poly = document.getElementById('polymerase');
+        poly.style.borderRadius = "50%"; 
+        poly.style.height = "380px"; 
+        poly.style.width = "260px";
+        poly.style.top = "20px"; 
+        poly.style.left = "110px"; 
+        poly.draggable = false; poly.style.pointerEvents = "none";
+        poly.style.alignItems = "flex-start"; poly.style.paddingTop = "25px";
+
+        document.getElementById('coding-strand-row').classList.add('strand-open-top');
+        document.getElementById('template-strand-row').classList.add('strand-open-bottom');
+
+        createDropZones();
+        document.getElementById('tata-box-visual').style.opacity = '0.1';
+    }
+
+    function createDropZones() {
+        const rnaContainer = document.getElementById('mrna-strand-row');
+        document.getElementById('mrna-5-label').innerText = "5'"; 
+        rnaContainer.style.paddingLeft = (baseStride * geneStartIndex) + "px";
+
+        for (let i = 0; i < geneCoding.length; i++) {
+            const zone = document.createElement('div');
+            zone.className = 'drop-target'; zone.dataset.index = i; 
+            zone.ondragover = allowDrop; zone.ondrop = dropNTP; zone.style.pointerEvents = "auto";
+            rnaContainer.appendChild(zone);
+        }
+    }
+
+    function dragNTP(ev) {
+        if (!isTranscribing) return;
+        ev.dataTransfer.setData("type", "ntp"); ev.dataTransfer.setData("base", ev.target.dataset.base);
+    }
+
+    function dropNTP(ev) {
+        ev.preventDefault();
+        if (ev.dataTransfer.getData("type") !== "ntp") return;
+
+        const base = ev.dataTransfer.getData("base");
+        let target = ev.target;
+        while(target && !target.classList.contains('drop-target')) target = target.parentElement;
+        if(!target) return;
+        
+        const index = parseInt(target.dataset.index);
+        if (index !== synthesisProgress) { alert("请按顺序从5'向3'合成链条！"); return; }
+
+        const templateBase = fullTemplate[geneStartIndex + index]; 
+        if (!checkPairing(templateBase, base)) { alert(`配对错误！`); return; }
+
+        synthesizeRNABase(target, base, index, templateBase);
+    }
+
+    function checkPairing(dnaBase, rnaBase) {
+        return (dnaBase === 'A' && rnaBase === 'U') || (dnaBase === 'T' && rnaBase === 'A') || 
+               (dnaBase === 'G' && rnaBase === 'C') || (dnaBase === 'C' && rnaBase === 'G');
+    }
+
+    function synthesizeRNABase(container, base, index, templateBase) {
+        synthesisProgress++;
+        container.classList.remove('drop-target'); container.style.border = "none"; container.innerHTML = ""; 
+
+        const nuc = document.createElement('div'); nuc.className = 'nucleotide-unit paired';
+        
+        const ppi = document.createElement('div'); ppi.className = 'pyrophosphate-drop';
+        ppi.innerHTML = `<div style="display:flex;gap:2px;"><div class="phos-circle" style="background:orange;"></div><div class="phos-circle" style="background:orange;"></div></div><span style="font-size:10px; color:orange; font-weight:bold;">PPi</span>`;
+        nuc.appendChild(ppi);
+
+        const phos = document.createElement('div'); phos.className = 'phosphate-group';
+        phos.innerHTML = `<div class="phos-circle" style="background:#e84393;"></div>`; 
+
+        const sugar = document.createElement('div'); sugar.className = 'sugar'; sugar.style.backgroundColor = '#fd79a8'; 
+        const baseDiv = document.createElement('div'); baseDiv.className = `base b-${base}`; baseDiv.innerText = base;
+
+        const hBonds = document.createElement('div'); hBonds.className = 'h-bond-container';
+        const bondCount = (base === 'G' || base === 'C') ? 3 : 2;
+        for(let i=0; i<bondCount; i++) {
+            let line = document.createElement('div'); line.className = 'h-line'; hBonds.appendChild(line);
+        }
+        nuc.appendChild(hBonds);
+
+        if (index > 0) {
+            const esterBond = document.createElement('div');
+            esterBond.className = 'phosphodiester-bond';
+            nuc.appendChild(esterBond); 
+        }
+
+        nuc.appendChild(phos); nuc.appendChild(sugar); nuc.appendChild(baseDiv);
+        container.appendChild(nuc);
+
+        const poly = document.getElementById('polymerase');
+        poly.style.left = (110 + (index + 1) * baseStride) + "px";
+
+        if (synthesisProgress === geneCoding.length) {
+            const endLabel3 = document.createElement('div');
+            endLabel3.className = 'end-label';
+            endLabel3.style.color = '#e84393'; endLabel3.innerText = "3'";
+            document.getElementById('mrna-strand-row').appendChild(endLabel3);
+            
+            document.getElementById('game-status').innerText = "合成完毕！请点击右上角按钮复原DNA。";
+            document.getElementById('btn-finish').style.display = "block";
+        }
+    }
+
+    function finishTranscription() {
+        document.getElementById('polymerase').style.opacity = '0';
+        document.getElementById('tata-box-visual').style.opacity = '0';
+        document.getElementById('btn-finish').style.display = 'none';
+
+        document.getElementById('coding-strand-row').classList.remove('strand-open-top');
+        document.getElementById('template-strand-row').classList.remove('strand-open-bottom');
+
+        document.querySelectorAll('.h-bond-container').forEach(bond => bond.style.opacity = '0');
+
+        const mrna = document.getElementById('mrna-strand-row');
+        mrna.style.transition = "none"; mrna.style.pointerEvents = "auto";
+        mrna.dataset.draggable = "true"; mrna.style.cursor = "grab";
+        
+        document.getElementById('label-pool').style.display = 'flex';
+        
+        document.querySelectorAll('.label-drop-zone').forEach(zone => {
+            zone.style.display = 'flex';
+        });
+
+        document.getElementById('game-status').innerText = "现请根据刚才的转录过程，将上方【链名称】拖拽到左侧虚线框内！";
+        document.getElementById('game-status').style.color = "#f1c40f";
+    }
+
+    function initDragRNA() {
+        const mrnaRow = document.getElementById('mrna-strand-row');
+        let isDragging = false; let startX, startY, initialLeft, initialTop;
+
+        function startDrag(e) {
+            if (mrnaRow.dataset.draggable !== "true") return;
+            isDragging = true; mrnaRow.style.cursor = "grabbing";
+            
+            const clientX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX;
+            const clientY = e.type.includes('touch') ? e.touches[0].clientY : e.clientY;
+            
+            startX = clientX; startY = clientY;
+            initialLeft = parseInt(window.getComputedStyle(mrnaRow).left, 10);
+            initialTop = parseInt(window.getComputedStyle(mrnaRow).top, 10);
+        }
+
+        function drag(e) {
+            if (!isDragging) return;
+            const clientX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX;
+            const clientY = e.type.includes('touch') ? e.touches[0].clientY : e.clientY;
+            
+            // 关键修正：拖拽偏移量需要除以 currentScale，才能与鼠标/手指实际移动距离保持一致
+            mrnaRow.style.left = (initialLeft + (clientX - startX) / currentScale) + 'px';
+            mrnaRow.style.top = (initialTop + (clientY - startY) / currentScale) + 'px';
+        }
+
+        function endDrag() {
+            if (isDragging) { isDragging = false; mrnaRow.style.cursor = "grab"; }
+        }
+
+        mrnaRow.addEventListener('mousedown', startDrag);
+        mrnaRow.addEventListener('touchstart', startDrag, {passive: false});
+
+        document.addEventListener('mousemove', drag);
+        document.addEventListener('touchmove', drag, {passive: false});
+
+        document.addEventListener('mouseup', endDrag);
+        document.addEventListener('touchend', endDrag);
+    }
+
+    init();
+
+</script>
+</body>
+</html>
